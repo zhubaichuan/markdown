@@ -67,7 +67,9 @@ const SNIPPETS = [
   { label: '公式/脚注', text: '\n$$a^2 + b^2 = c^2$$\n\n正文[^1]\n\n---\n\n[^1]: 脚注说明\n' }
 ];
 
-const STORAGE_KEY = 'md_trainer_v6';
+const STORAGE_KEY = 'md_trainer_v7';
+const ENGINE_KEY = 'md_math_engine_v1';
+
 const editor = document.getElementById('editor');
 const preview = document.getElementById('preview');
 const lessonList = document.getElementById('lessonList');
@@ -75,6 +77,7 @@ const snippetBar = document.getElementById('snippetBar');
 const challengeBox = document.getElementById('challengeBox');
 const stats = document.getElementById('stats');
 const checkStatus = document.getElementById('checkStatus');
+const mathEngineSelect = document.getElementById('mathEngineSelect');
 
 let state = {};
 try {
@@ -84,6 +87,17 @@ try {
 }
 let currentId = state.currentId || LESSONS[0].id;
 state.docs = state.docs || {};
+
+let mathEngine = 'katex';
+try {
+  mathEngine = localStorage.getItem(ENGINE_KEY) || 'katex';
+} catch (_) {}
+if (mathEngineSelect) {
+  mathEngineSelect.value = mathEngine;
+}
+
+let mathJaxQueue = Promise.resolve();
+let renderSeq = 0;
 
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (m) => ({
@@ -241,6 +255,66 @@ function renderMathSegment(expr, put) {
     .join('');
 }
 
+function resolveActiveEngine() {
+  if (mathEngine === 'katex') {
+    return typeof window.katex !== 'undefined' && typeof window.katex.renderToString === 'function'
+      ? 'katex'
+      : 'offline';
+  }
+  if (mathEngine === 'mathjax') {
+    return window.MathJax && typeof window.MathJax.typesetPromise === 'function'
+      ? 'mathjax'
+      : 'offline';
+  }
+  return 'offline';
+}
+
+function renderMathExpression(raw, isBlock = false) {
+  const formula = raw.trim();
+  const activeEngine = resolveActiveEngine();
+
+  if (activeEngine === 'katex') {
+    try {
+      const html = window.katex.renderToString(formula, {
+        displayMode: isBlock,
+        throwOnError: false,
+        strict: 'ignore'
+      });
+      return isBlock
+        ? `<div class="math-block">${html}</div>`
+        : `<span class="math-inline">${html}</span>`;
+    } catch (err) {
+      return isBlock
+        ? `<div class="math-block"><span class="math-error">${escapeHtml(err.message || formula)}</span></div>`
+        : `<span class="math-inline math-error">${escapeHtml(formula)}</span>`;
+    }
+  }
+
+  if (activeEngine === 'mathjax') {
+    return isBlock
+      ? `<div class="math-block mj-target">$$${escapeHtml(formula)}$$</div>`
+      : `<span class="math-inline mj-target">$${escapeHtml(formula)}$</span>`;
+  }
+
+  return formatLatexMath(formula, isBlock);
+}
+
+function typesetMathJaxIfNeeded(seq) {
+  if (resolveActiveEngine() !== 'mathjax') return;
+  const targets = preview.querySelectorAll('.mj-target');
+  if (!targets.length) return;
+
+  mathJaxQueue = mathJaxQueue
+    .then(async () => {
+      if (seq !== renderSeq) return;
+      if (typeof window.MathJax.typesetClear === 'function') {
+        window.MathJax.typesetClear([preview]);
+      }
+      await window.MathJax.typesetPromise([preview]);
+    })
+    .catch(() => {});
+}
+
 function renderMarkdown(md) {
   const { masked, fences } = maskFencedCode(md);
   const { text: withoutRefDefs, refs } = extractRefLinks(masked);
@@ -251,7 +325,7 @@ function renderMarkdown(md) {
 
   let text = bodyMd.replace(/\$\$([\s\S]*?)\$\$/g, (_, formula) => {
     const idx = mathBlocks.length;
-    mathBlocks.push(formatLatexMath(formula, true));
+    mathBlocks.push(renderMathExpression(formula, true));
     return `\n@@MATHBLOCK_${idx}@@\n`;
   });
 
@@ -413,7 +487,7 @@ function inlineMd(str, defs, refCounts, refs) {
 
   temp = temp.replace(/(?<!\$)\$([^$\n]+)\$(?!\$)/g, (_, formula) => {
     const idx = mathTokens.length;
-    mathTokens.push(formatLatexMath(formula, false));
+    mathTokens.push(renderMathExpression(formula, false));
     return `@@MATHINLINE_${idx}@@`;
   });
 
@@ -497,6 +571,9 @@ function updateView() {
   checkStatus.style.color = passed ? '#16a34a' : '#64748b';
   challengeBox.innerHTML = `<strong>${lesson.title}</strong><p style="margin:6px 0 0;color:#cbd5e1">${lesson.hint}</p>`;
   saveState();
+
+  const currentSeq = ++renderSeq;
+  typesetMathJaxIfNeeded(currentSeq);
 }
 
 function loadLesson(id) {
@@ -534,6 +611,16 @@ SNIPPETS.forEach((s) => {
   snippetBar.appendChild(btn);
 });
 
+if (mathEngineSelect) {
+  mathEngineSelect.addEventListener('change', () => {
+    mathEngine = mathEngineSelect.value;
+    try {
+      localStorage.setItem(ENGINE_KEY, mathEngine);
+    } catch (_) {}
+    updateView();
+  });
+}
+
 document.getElementById('resetBtn').onclick = () => {
   editor.value = currentLesson().template;
   updateView();
@@ -548,6 +635,10 @@ document.getElementById('exportBtn').onclick = () => {
   a.click();
   URL.revokeObjectURL(url);
 };
+
+window.addEventListener('load', () => {
+  updateView();
+});
 
 editor.addEventListener('input', updateView);
 loadLesson(currentId);

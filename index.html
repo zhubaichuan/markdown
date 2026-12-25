@@ -5,15 +5,43 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>交互式 Markdown 语法学习工坊（静态版）</title>
   <link rel="stylesheet" href="./styles.css" />
+
+  <!-- KaTeX (在线模式主引擎) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+
+  <!-- MathJax v3 (在线模式备选引擎，按需调用 typesetPromise) -->
+  <script>
+    window.MathJax = {
+      startup: { typeset: false },
+      tex: {
+        inlineMath: [['$', '$'], ['\\(', '\\)']],
+        displayMath: [['$$', '$$'], ['\\[', '\\]']],
+        processEscapes: true
+      },
+      options: {
+        skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code']
+      }
+    };
+  </script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
 </head>
 <body>
   <header>
     <div class="brand">
       <span>Markdown 语法交互学习器</span>
-      <span class="badge">词卡对齐示例 · 纯静态</span>
+      <span class="badge">词卡对齐示例 · 在线公式</span>
     </div>
     <div class="toolbar" id="snippetBar" aria-label="快捷插入"></div>
     <div class="toolbar">
+      <label class="engine-select">
+        <span>公式引擎</span>
+        <select id="mathEngineSelect" aria-label="公式渲染引擎">
+          <option value="katex">KaTeX（推荐）</option>
+          <option value="mathjax">MathJax v3</option>
+          <option value="offline">离线降级</option>
+        </select>
+      </label>
       <button type="button" id="resetBtn">重置当前课</button>
       <button type="button" id="exportBtn" class="primary">导出 .md</button>
     </div>
