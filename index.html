@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>交互式 Markdown 语法学习工坊（静态版）</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>Markdown 语法交互学习器</span>
+      <span class="badge">词卡对齐示例 · 纯静态</span>
+    </div>
+    <div class="toolbar" id="snippetBar"></div>
+    <div class="toolbar">
+      <button id="resetBtn">重置当前课</button>
+      <button id="exportBtn" class="primary">导出 .md</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside>
+      <h2>语法词卡（对齐示例顺序）</h2>
+      <div id="lessonList"></div>
+      <div class="challenge" id="challengeBox"></div>
+    </aside>
+
+    <section class="pane">
+      <div class="pane-header">
+        <span>编辑区 (Markdown)</span>
+        <span class="status" id="stats">0 字 · 0 行</span>
+      </div>
+      <textarea id="editor" spellcheck="false"></textarea>
+    </section>
+
+    <section class="pane">
+      <div class="pane-header">
+        <span>实时预览区（点击脚注可双向跳转）</span>
+        <span class="status" id="checkStatus">等待练习</span>
+      </div>
+      <article id="preview"></article>
+    </section>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
