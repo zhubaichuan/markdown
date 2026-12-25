@@ -12,10 +12,10 @@
       <span>Markdown 语法交互学习器</span>
       <span class="badge">词卡对齐示例 · 纯静态</span>
     </div>
-    <div class="toolbar" id="snippetBar"></div>
+    <div class="toolbar" id="snippetBar" aria-label="快捷插入"></div>
     <div class="toolbar">
-      <button id="resetBtn">重置当前课</button>
-      <button id="exportBtn" class="primary">导出 .md</button>
+      <button type="button" id="resetBtn">重置当前课</button>
+      <button type="button" id="exportBtn" class="primary">导出 .md</button>
     </div>
   </header>
 
@@ -31,7 +31,7 @@
         <span>编辑区 (Markdown)</span>
         <span class="status" id="stats">0 字 · 0 行</span>
       </div>
-      <textarea id="editor" spellcheck="false"></textarea>
+      <textarea id="editor" spellcheck="false" aria-label="Markdown 编辑器"></textarea>
     </section>
 
     <section class="pane">
@@ -39,10 +39,10 @@
         <span>实时预览区（点击脚注可双向跳转）</span>
         <span class="status" id="checkStatus">等待练习</span>
       </div>
-      <article id="preview"></article>
+      <article id="preview" aria-live="polite"></article>
     </section>
   </div>
 
-  <script src="./app.js"></script>
+  <script src="./app.js" defer></script>
 </body>
 </html>

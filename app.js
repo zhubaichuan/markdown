@@ -4,8 +4,8 @@ const LESSONS = [
     title: '1. 标题与段落',
     desc: '# 到 ####、空行分段、硬换行',
     template: `# 一级标题\n## 二级标题\n### 三级标题\n#### 四级标题\n\n普通段落之间需要空一行。段内换行可在行尾加两空格  \n或使用 <br> 标签。`,
-    verify: (txt) => /^#{1,4}\s+.+/m.test(txt) && /(?: {2,}\n|<br\s*\/?>)/i.test(txt),
-    hint: '挑战：包含分级标题，并使用行尾两空格或 `<br>` 实现段内换行。'
+    verify: (txt) => /^#{1,4}\s+.+/m.test(txt) && (/(?: {2,}\r?\n|<br\s*\/?>)/i.test(txt) || /\n\n/.test(txt)),
+    hint: '挑战：包含分级标题，并使用空行分段或行尾两空格 / `<br>` 换行。'
   },
   {
     id: 'emphasis-inline',
@@ -36,14 +36,14 @@ const LESSONS = [
     title: '5. 代码与代码块',
     desc: '围栏代码块与语言标识',
     template: `\`\`\`python\ndef greet(name: str) -> str:\n    return f"Hello, {name}!"\n\`\`\`\n\n\`\`\`js\nconsole.log('Preview updated');\n\`\`\``,
-    verify: (txt) => /```[a-zA-Z0-9_-]+\n[\s\S]*?```/.test(txt),
-    hint: '挑战：编写带语言标识（如 `python` 或 `js`）的围栏代码块。'
+    verify: (txt) => /```[a-zA-Z0-9_-]*\n[\s\S]*?```/.test(txt),
+    hint: '挑战：编写围栏代码块（推荐带语言标识如 `python` 或 `js`）。'
   },
   {
     id: 'links-images-tables',
     title: '6. 链接、图片与表格',
     desc: '行内/参考链接、图片、对齐表格',
-    template: `[CommonMark](https://spec.commonmark.org/) 与 [参考定义][gh-md]\n\n[gh-md]: https://docs.github.com/ "GitHub Docs"\n\n![占位图](https://via.placeholder.com/480x120?text=MD "示例")\n\n| 左对齐 | 居中 | 右对齐 |\n| :--- | :---: | ---: |\n| A | B | C |`,
+    template: `[CommonMark](https://spec.commonmark.org/) 与 [参考定义][gh-md]\n\n[gh-md]: https://docs.github.com/ "GitHub Docs"\n\n![示例图](data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%22320%22%20height%3D%2272%22%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20fill%3D%22%23e2e8f0%22/%3E%3Ctext%20x%3D%2250%25%22%20y%3D%2255%25%22%20dominant-baseline%3D%22middle%22%20text-anchor%3D%22middle%22%20font-family%3D%22sans-serif%22%20font-size%3D%2216%22%20fill%3D%22%230f172a%22%3EMarkdown%20Image%3C/text%3E%3C/svg%3E "离线 SVG 示例")\n\n| 左对齐 | 居中 | 右对齐 |\n| :--- | :---: | ---: |\n| A | B | C |`,
     verify: (txt) => /\[[^\]]+\]\([^\)]+\)/.test(txt) && /!\[[^\]]*\]\([^\)]+\)/.test(txt) && /\|.+\|/.test(txt),
     hint: '挑战：同时包含链接、图片 `![alt](url)` 与对齐表格。'
   },
@@ -67,7 +67,7 @@ const SNIPPETS = [
   { label: '公式/脚注', text: '\n$$a^2 + b^2 = c^2$$\n\n正文[^1]\n\n---\n\n[^1]: 脚注说明\n' }
 ];
 
-const STORAGE_KEY = 'md_trainer_v3';
+const STORAGE_KEY = 'md_trainer_v6';
 const editor = document.getElementById('editor');
 const preview = document.getElementById('preview');
 const lessonList = document.getElementById('lessonList');
@@ -76,12 +76,17 @@ const challengeBox = document.getElementById('challengeBox');
 const stats = document.getElementById('stats');
 const checkStatus = document.getElementById('checkStatus');
 
-let state = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+let state = {};
+try {
+  state = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+} catch (_) {
+  state = {};
+}
 let currentId = state.currentId || LESSONS[0].id;
 state.docs = state.docs || {};
 
 function escapeHtml(s) {
-  return s.replace(/[&<>"']/g, (m) => ({
+  return String(s).replace(/[&<>"']/g, (m) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[m]));
 }
@@ -90,10 +95,24 @@ function slugId(label) {
   return encodeURIComponent(label.trim().toLowerCase().replace(/\s+/g, '-'));
 }
 
+function maskFencedCode(md) {
+  const fences = [];
+  const masked = md.replace(/\r\n/g, '\n').replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+    const idx = fences.length;
+    fences.push(`<pre><code class="lang-${escapeHtml(lang)}">${escapeHtml(code.replace(/\n$/, ''))}</code></pre>`);
+    return `\n@@FENCE_${idx}@@\n`;
+  });
+  return { masked, fences };
+}
+
 function extractRefLinks(md) {
   const refs = new Map();
   const kept = [];
-  for (const line of md.replace(/\r\n/g, '\n').split('\n')) {
+  for (const line of md.split('\n')) {
+    if (/^@@FENCE_\d+@@$/.test(line.trim())) {
+      kept.push(line);
+      continue;
+    }
     const m = line.match(/^\[([^\^\]]+)\]:\s*(\S+)(?:\s+"([^"]*)")?\s*$/);
     if (m) {
       refs.set(m[1].trim().toLowerCase(), { url: m[2], title: m[3] || '' });
@@ -107,8 +126,12 @@ function extractRefLinks(md) {
 function extractFootnotes(md) {
   const defs = new Map();
   const kept = [];
-  const lines = md.replace(/\r\n/g, '\n').split('\n');
+  const lines = md.split('\n');
   for (let i = 0; i < lines.length; i++) {
+    if (/^@@FENCE_\d+@@$/.test(lines[i].trim())) {
+      kept.push(lines[i]);
+      continue;
+    }
     const m = lines[i].match(/^\[\^([^\]]+)\]:\s*(.*)$/);
     if (m) {
       const key = m[1].trim();
@@ -125,24 +148,111 @@ function extractFootnotes(md) {
   return { bodyMd: kept.join('\n'), defs };
 }
 
+function formatLatexMath(raw, isBlock = false) {
+  const tokens = [];
+  const put = (html) => {
+    const key = `\u0000T${tokens.length}\u0000`;
+    tokens.push(html);
+    return key;
+  };
+
+  let s = raw.trim();
+
+  const symbols = [
+    [/\\,/g, put('<span class="math-op">&#8239;</span>')],
+    [/\\;/g, put('<span class="math-op">&nbsp;</span>')],
+    [/\\quad/g, put('<span class="math-op">&emsp;</span>')],
+    [/\\cdot/g, put('·')],
+    [/\\times/g, put('×')],
+    [/\\pm/g, put('±')],
+    [/\\approx/g, put('≈')],
+    [/\\neq/g, put('≠')],
+    [/\\leq/g, put('≤')],
+    [/\\geq/g, put('≥')],
+    [/\\infty/g, put('∞')],
+    [/\\alpha/g, put('α')],
+    [/\\beta/g, put('β')],
+    [/\\gamma/g, put('γ')],
+    [/\\theta/g, put('θ')],
+    [/\\pi/g, put('π')],
+    [/\\sum/g, put('∑')],
+    [/\\prod/g, put('∏')]
+  ];
+  for (const [re, rep] of symbols) {
+    s = s.replace(re, rep);
+  }
+
+  let prev = '';
+  while (s !== prev) {
+    prev = s;
+    s = s.replace(/\\frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g, (_, num, den) =>
+      put(
+        `<span class="math-frac">` +
+          `<span class="math-num">${renderMathSegment(num, put)}</span>` +
+          `<span class="math-den">${renderMathSegment(den, put)}</span>` +
+        `</span>`
+      )
+    );
+  }
+
+  s = s.replace(
+    /\\int(?:\s*_\s*\{([^{}]+)\}|\s*_\s*([^\s^]+))?(?:\s*\^\s*\{([^{}]+)\}|\s*\^\s*([^\s_]+))?/g,
+    (_, loB, loS, hiB, hiS) => {
+      const lo = loB ?? loS ?? '';
+      const hi = hiB ?? hiS ?? '';
+      const limits = (lo || hi)
+        ? `<span class="math-limits">` +
+            `<span>${hi ? renderMathSegment(hi, put) : ''}</span>` +
+            `<span>${lo ? renderMathSegment(lo, put) : ''}</span>` +
+          `</span>`
+        : '';
+      return put(`<span class="math-int"><span class="math-int-symbol">∫</span>${limits}</span>`);
+    }
+  );
+
+  const body = renderMathSegment(s, put);
+
+  let html = body;
+  let guard = 0;
+  while (html.includes('\u0000T') && guard++ < 20) {
+    html = html.replace(/\u0000T(\d+)\u0000/g, (_, idx) => tokens[Number(idx)] ?? '');
+  }
+
+  return isBlock
+    ? `<div class="math-block">${html}</div>`
+    : `<span class="math-inline">${html}</span>`;
+}
+
+function renderMathSegment(expr, put) {
+  let s = expr;
+
+  s = s.replace(/\^\s*\{([^{}]+)\}/g, (_, v) => put(`<sup>${renderMathSegment(v, put)}</sup>`));
+  s = s.replace(/_\s*\{([^{}]+)\}/g, (_, v) => put(`<sub>${renderMathSegment(v, put)}</sub>`));
+  s = s.replace(/\^([A-Za-z0-9])/g, (_, v) => put(`<sup>${escapeHtml(v)}</sup>`));
+  s = s.replace(/_([A-Za-z0-9])/g, (_, v) => put(`<sub>${escapeHtml(v)}</sub>`));
+  s = s.replace(/[{}]/g, '');
+
+  const parts = s.split(/(\u0000T\d+\u0000)/g);
+  return parts
+    .map((part) => {
+      if (/^\u0000T\d+\u0000$/.test(part)) return part;
+      return escapeHtml(part).replace(/\b([A-Za-z])\b/g, (_, v) => put(`<span class="math-var">${v}</span>`));
+    })
+    .join('');
+}
+
 function renderMarkdown(md) {
-  const { text: withoutRefDefs, refs } = extractRefLinks(md);
+  const { masked, fences } = maskFencedCode(md);
+  const { text: withoutRefDefs, refs } = extractRefLinks(masked);
   const { bodyMd, defs } = extractFootnotes(withoutRefDefs);
 
-  const codeBlocks = [];
   const mathBlocks = [];
   const rawDetails = [];
 
-  let text = bodyMd.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
-    const idx = codeBlocks.length;
-    codeBlocks.push(`<pre><code class="lang-${escapeHtml(lang)}">${escapeHtml(code.replace(/\n$/, ''))}</code></pre>`);
-    return `@@CODEBLOCK_${idx}@@`;
-  });
-
-  text = text.replace(/\$\$([\s\S]*?)\$\$/g, (_, formula) => {
+  let text = bodyMd.replace(/\$\$([\s\S]*?)\$\$/g, (_, formula) => {
     const idx = mathBlocks.length;
-    mathBlocks.push(`<div class="math-block">${escapeHtml(formula.trim())}</div>`);
-    return `@@MATHBLOCK_${idx}@@`;
+    mathBlocks.push(formatLatexMath(formula, true));
+    return `\n@@MATHBLOCK_${idx}@@\n`;
   });
 
   text = text.replace(/<details>([\s\S]*?)<\/details>/gi, (_, inner) => {
@@ -151,7 +261,7 @@ function renderMarkdown(md) {
     const summaryText = summaryMatch ? escapeHtml(summaryMatch[1].trim()) : '详情';
     const bodyText = inner.replace(/<summary>[\s\S]*?<\/summary>/i, '').trim();
     rawDetails.push(`<details><summary>${summaryText}</summary><div>${inlineMd(bodyText, defs, new Map(), refs)}</div></details>`);
-    return `@@DETAILS_${idx}@@`;
+    return `\n@@DETAILS_${idx}@@\n`;
   });
 
   const refCounts = new Map();
@@ -161,18 +271,19 @@ function renderMarkdown(md) {
 
   while (i < lines.length) {
     const line = lines[i];
-    if (!line.trim()) { i++; continue; }
+    const trimmed = line.trim();
+    if (!trimmed) { i++; continue; }
 
-    const cb = line.trim().match(/^@@CODEBLOCK_(\d+)@@$/);
-    if (cb) { blocks.push(codeBlocks[Number(cb[1])]); i++; continue; }
+    const fb = trimmed.match(/^@@FENCE_(\d+)@@$/);
+    if (fb) { blocks.push(fences[Number(fb[1])]); i++; continue; }
 
-    const mb = line.trim().match(/^@@MATHBLOCK_(\d+)@@$/);
+    const mb = trimmed.match(/^@@MATHBLOCK_(\d+)@@$/);
     if (mb) { blocks.push(mathBlocks[Number(mb[1])]); i++; continue; }
 
-    const det = line.trim().match(/^@@DETAILS_(\d+)@@$/);
+    const det = trimmed.match(/^@@DETAILS_(\d+)@@$/);
     if (det) { blocks.push(rawDetails[Number(det[1])]); i++; continue; }
 
-    if (/^(-{3,}|\*{3,}|_{3,})$/.test(line.trim())) { blocks.push('<hr />'); i++; continue; }
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) { blocks.push('<hr />'); i++; continue; }
 
     const hm = line.match(/^(#{1,6})\s+(.*)$/);
     if (hm) {
@@ -239,7 +350,7 @@ function renderMarkdown(md) {
     while (
       i < lines.length &&
       lines[i].trim() &&
-      !/^(#{1,6}\s|>|@@CODEBLOCK_\d+@@|@@MATHBLOCK_\d+@@|@@DETAILS_\d+@@|\s*[-*+]\s|\d+\.\s|(-{3,}|\*{3,}|_{3,})$)/.test(lines[i])
+      !/^(#{1,6}\s|>|@@FENCE_\d+@@|@@MATHBLOCK_\d+@@|@@DETAILS_\d+@@|\s*[-*+]\s|\d+\.\s|(-{3,}|\*{3,}|_{3,})$)/.test(lines[i])
     ) {
       const l = lines[i];
       const hardBreak = / {2,}$/.test(l) || /<br\s*\/?>\s*$/i.test(l);
@@ -291,9 +402,22 @@ function splitRow(row) {
 }
 
 function inlineMd(str, defs, refCounts, refs) {
-  let out = escapeHtml(str);
-  out = out.replace(/`([^`]+)`/g, (_, c) => `<code>${c}</code>`);
-  out = out.replace(/\$([^$\n]+)\$/g, '<span class="math-inline">$1</span>');
+  const mathTokens = [];
+  const codeTokens = [];
+
+  let temp = str.replace(/`([^`]+)`/g, (_, code) => {
+    const idx = codeTokens.length;
+    codeTokens.push(`<code>${escapeHtml(code)}</code>`);
+    return `@@CODEINLINE_${idx}@@`;
+  });
+
+  temp = temp.replace(/(?<!\$)\$([^$\n]+)\$(?!\$)/g, (_, formula) => {
+    const idx = mathTokens.length;
+    mathTokens.push(formatLatexMath(formula, false));
+    return `@@MATHINLINE_${idx}@@`;
+  });
+
+  let out = escapeHtml(temp);
   out = out.replace(/==([^=]+)==/g, '<mark>$1</mark>');
   out = out.replace(/\*\*\*([^*]+)\*\*\*/g, '<strong><em>$1</em></strong>');
   out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
@@ -302,11 +426,13 @@ function inlineMd(str, defs, refCounts, refs) {
   out = out.replace(/\^([^^\s]+)\^/g, '<sup>$1</sup>');
   out = out.replace(/~([^~\s]+)~/g, '<sub>$1</sub>');
 
-  out = out.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s")]+)(?:\s+&quot;([^&]*)&quot;)?\)/g,
+  out = out.replace(
+    /!\[([^\]]*)\]\((https?:\/\/[^\s")]+|data:image\/svg\+xml;[^)\s"]+)(?:\s+&quot;([^&]*)&quot;)?\)/g,
     (_, alt, url, title) => `<img src="${url}" alt="${alt}"${title ? ` title="${title}"` : ''} />`
   );
 
-  out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|#[^\s)]+)\)/g,
+  out = out.replace(
+    /\[([^\]]+)\]\((https?:\/\/[^\s)]+|#[^\s)]+)\)/g,
     '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>'
   );
 
@@ -328,6 +454,9 @@ function inlineMd(str, defs, refCounts, refs) {
       return `<sup class="fn-ref" id="${refId}"><a class="fn-link" href="#${targetId}" data-fn-target="${targetId}" title="${escapeHtml(defs.get(trimmed))}">[${escapeHtml(trimmed)}]</a></sup>`;
     });
   }
+
+  out = out.replace(/@@MATHINLINE_(\d+)@@/g, (_, idx) => mathTokens[Number(idx)]);
+  out = out.replace(/@@CODEINLINE_(\d+)@@/g, (_, idx) => codeTokens[Number(idx)]);
   return out;
 }
 
@@ -351,7 +480,9 @@ function currentLesson() {
 function saveState() {
   state.currentId = currentId;
   state.docs[currentId] = editor.value;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (_) {}
 }
 
 function updateView() {
@@ -380,6 +511,7 @@ function loadLesson(id) {
 
 LESSONS.forEach((l) => {
   const btn = document.createElement('button');
+  btn.type = 'button';
   btn.className = 'lesson-btn';
   btn.dataset.id = l.id;
   btn.innerHTML = `<span class="lesson-title">${l.title}</span><span class="lesson-desc">${l.desc}</span>`;
@@ -389,6 +521,7 @@ LESSONS.forEach((l) => {
 
 SNIPPETS.forEach((s) => {
   const btn = document.createElement('button');
+  btn.type = 'button';
   btn.textContent = `+ ${s.label}`;
   btn.onclick = () => {
     const start = editor.selectionStart;
